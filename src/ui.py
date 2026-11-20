@@ -1,19 +1,14 @@
 import os
-import sys
 import math
 import time
 import pygame
 from src.sound import sound_manager
 from src.i18n import t
+from src.paths import get_resource_path
 
 def load_icon(name, size):
     try:
-        android_app = os.environ.get("ANDROID_APP_PATH") or os.environ.get("ANDROID_ARGUMENT")
-        if android_app and os.path.exists(os.path.join(android_app, "assets", name)):
-            path = os.path.join(android_app, "assets", name)
-        else:
-            base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            path = os.path.join(base, "assets", name)
+        path = get_resource_path(os.path.join("assets", name))
         if os.path.exists(path):
             img = pygame.image.load(path).convert_alpha()
             return pygame.transform.scale(img, size)
@@ -229,17 +224,46 @@ class UI:
             pill_area = pygame.Rect(10, self.height - 146, 782, 76)
             surface.set_clip(pill_area)
 
-            # Determine visible window if commands are numerous
-            start_idx = 0
-            if active_cmd_idx is not None and active_cmd_idx > 16:
-                start_idx = max(0, active_cmd_idx - 10)
-
             cur_x = 20
             cur_y = self.height - 142
             pill_h = 20
             row_spacing = 24
             max_w = 786
             max_y = self.height - 94  # Max 2 rows (row 0: -142, row 1: -118)
+
+            def _window_fits(s_idx):
+                tx = 20
+                row = 0
+                if s_idx > 0:
+                    tx += self.font.size("...")[0] + 8
+                n_cmds = len(self.commands)
+                for j in range(s_idx, n_cmds):
+                    lbl = short_names.get(self.commands[j], self.commands[j])
+                    pw = self.font.size(lbl)[0] + 12
+                    nd = pw + (14 if j < n_cmds - 1 else 0)
+                    if tx + nd > max_w:
+                        if row >= 1:
+                            return False
+                        row += 1
+                        tx = 20
+                    tx += pw + (14 if j < n_cmds - 1 else 0)
+                return True
+
+            # Determine visible window if commands are numerous
+            start_idx = 0
+            if active_cmd_idx is None:
+                if not _window_fits(0):
+                    lo, hi = 1, len(self.commands) - 1
+                    start_idx = hi
+                    while lo <= hi:
+                        mid = (lo + hi) // 2
+                        if _window_fits(mid):
+                            start_idx = mid
+                            hi = mid - 1
+                        else:
+                            lo = mid + 1
+            elif active_cmd_idx > 16:
+                start_idx = max(0, active_cmd_idx - 10)
 
             if start_idx > 0:
                 more_prev = self.font.render("...", True, (100, 100, 100))

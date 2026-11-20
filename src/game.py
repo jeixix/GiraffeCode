@@ -13,6 +13,7 @@ from src.editor import level_editor_screen, custom_dict_to_level, load_custom_le
 from src.i18n import t, get_lang, set_lang, toggle_lang
 from src.particles import particles
 from src.otter_assets import load_or_generate_otter_assets
+from src.paths import get_base_data_dir, get_resource_path
 
 TILE_SIZE = 80
 UI_HEIGHT = 150
@@ -80,47 +81,6 @@ class CharacterDict(dict):
         return default
 
 CHARACTERS = CharacterDict({"giraffe": None, "cheetah": None, "otter": None})
-def get_base_data_dir():
-    r"""
-    Returns directory where user data/saves should persist.
-    - If Android: saves in ANDROID_PRIVATE app data directory.
-    - If portable/dev: saves in project or executable directory if writable.
-    - If installed in read-only location (e.g. C:\Program Files): saves in %APPDATA%\SavannaCode.
-    """
-    android_data = os.environ.get("ANDROID_PRIVATE") or os.environ.get("ANDROID_ARGUMENT")
-    if android_data and os.path.exists(android_data):
-        return android_data
-
-    if getattr(sys, "frozen", False):
-        exe_dir = os.path.dirname(sys.executable)
-        test_file = os.path.join(exe_dir, ".perm_test")
-        try:
-            with open(test_file, "w") as f:
-                f.write("")
-            os.remove(test_file)
-            return exe_dir
-        except (OSError, PermissionError):
-            appdata = os.getenv("APPDATA") or os.getenv("LOCALAPPDATA") or os.path.expanduser("~")
-            savanna_dir = os.path.join(appdata, "SavannaCode")
-            try:
-                os.makedirs(savanna_dir, exist_ok=True)
-                return savanna_dir
-            except Exception:
-                return exe_dir
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-def get_resource_path(relative_path):
-    """Get absolute path to resource, works for dev, PyInstaller, and Android."""
-    android_app = os.environ.get("ANDROID_APP_PATH") or os.environ.get("ANDROID_ARGUMENT")
-    if android_app:
-        candidate = os.path.join(android_app, relative_path)
-        if os.path.exists(candidate):
-            return candidate
-    try:
-        base_path = sys._MEIPASS
-    except Exception:
-        base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base_path, relative_path)
 
 def get_save_file_path():
     try:
@@ -159,7 +119,7 @@ def save_progress(completed_levels, char_key="giraffe"):
     except Exception as e:
         print(f"Failed to save progress: {e}")
 
-def generate_terrain(level, level_idx, is_aquatic=False):
+def generate_terrain(level, level_idx, is_aquatic=None):
     """
     Deterministically generates terrain distribution:
     - Terrestrial (Giraffe / Cheetah): grass/dry/dirt walkable ground with rock and water obstacles.
@@ -167,8 +127,9 @@ def generate_terrain(level, level_idx, is_aquatic=False):
     """
     seed = (level_idx + 1) * 7919 + level.width * 313 + level.height * 1009 + level.start_x * 47 + level.goal_y * 89
     rng = random.Random(seed)
+    aquatic_mode = (getattr(level, "habitat", "land") == "water") if is_aquatic is None else bool(is_aquatic)
 
-    if is_aquatic or getattr(level, "habitat", "land") == "water":
+    if aquatic_mode:
         obstacle_types = {}
         if level.obstacles:
             rock_anchor = rng.choice(level.obstacles)
@@ -266,8 +227,8 @@ def generate_terrain(level, level_idx, is_aquatic=False):
 
     return obstacle_types, ground_types
 
-def draw_grid(surface, level, offset_x, offset_y, tile_size, assets, obstacle_types, ground_types, target_sprite="tree", is_aquatic=False):
-    aquatic_mode = is_aquatic or getattr(level, "habitat", "land") == "water"
+def draw_grid(surface, level, offset_x, offset_y, tile_size, assets, obstacle_types, ground_types, target_sprite="tree", is_aquatic=None):
+    aquatic_mode = (getattr(level, "habitat", "land") == "water") if is_aquatic is None else bool(is_aquatic)
     # Draw background grid
     for y in range(level.height):
         for x in range(level.width):
@@ -387,6 +348,9 @@ def character_select_menu(screen, assets):
     preview_gazelle = pygame.transform.scale(assets["gazelle"], (80, 80)) if assets.get("gazelle") else None
     preview_otter = pygame.transform.scale(assets["otter"], (96, 96)) if assets.get("otter") else None
     preview_fish = pygame.transform.scale(assets["fish"], (80, 80)) if assets.get("fish") else None
+    e1_img = pygame.transform.scale(assets["emoji_giraffe"], (30, 30)) if assets.get("emoji_giraffe") else None
+    e2_img = pygame.transform.scale(assets["emoji_cheetah"], (30, 30)) if assets.get("emoji_cheetah") else None
+    e3_img = pygame.transform.scale(assets["emoji_otter"], (30, 30)) if assets.get("emoji_otter") else None
     menu_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
     menu_overlay.fill((255, 255, 255, 140))
 
@@ -416,6 +380,7 @@ def character_select_menu(screen, assets):
         btn_lang.text = get_lang()
         btn_mute.text = t("sound_off") if sound_manager.is_muted else t("sound_on")
         btn_mute.color = (255, 180, 180) if sound_manager.is_muted else (210, 240, 210)
+        btn_mute.hover_color = (255, 205, 205) if sound_manager.is_muted else (230, 250, 230)
         btn1.text = t("card_btn_giraffe")
         btn2.text = t("card_btn_cheetah")
         btn3.text = t("card_btn_otter")
@@ -520,13 +485,11 @@ def character_select_menu(screen, assets):
         pygame.draw.rect(screen, c1_bg, card1_rect, border_radius=16)
         pygame.draw.rect(screen, c1_border, card1_rect, 4 if hover1 else 2, border_radius=16)
         t1 = font_card_title.render(t("hero_giraffe"), True, (0, 120, 0))
-        emoji_g = assets.get("emoji_giraffe")
-        if emoji_g:
-            e1 = pygame.transform.scale(emoji_g, (30, 30))
-            tot_w = t1.get_width() + e1.get_width() + 8
+        if e1_img:
+            tot_w = t1.get_width() + e1_img.get_width() + 8
             sx = card1_rect.centerx - tot_w // 2
-            screen.blit(e1, (sx, card1_rect.y + 20))
-            screen.blit(t1, (sx + e1.get_width() + 8, card1_rect.y + 22))
+            screen.blit(e1_img, (sx, card1_rect.y + 20))
+            screen.blit(t1, (sx + e1_img.get_width() + 8, card1_rect.y + 22))
         else:
             screen.blit(t1, (card1_rect.centerx - t1.get_width() // 2, card1_rect.y + 20))
         if preview_giraffe and preview_tree:
@@ -548,13 +511,11 @@ def character_select_menu(screen, assets):
         pygame.draw.rect(screen, c2_bg, card2_rect, border_radius=16)
         pygame.draw.rect(screen, c2_border, card2_rect, 4 if hover2 else 2, border_radius=16)
         t2 = font_card_title.render(t("hero_cheetah"), True, (200, 80, 0))
-        emoji_c = assets.get("emoji_cheetah")
-        if emoji_c:
-            e2 = pygame.transform.scale(emoji_c, (30, 30))
-            tot_w = t2.get_width() + e2.get_width() + 8
+        if e2_img:
+            tot_w = t2.get_width() + e2_img.get_width() + 8
             sx = card2_rect.centerx - tot_w // 2
-            screen.blit(e2, (sx, card2_rect.y + 20))
-            screen.blit(t2, (sx + e2.get_width() + 8, card2_rect.y + 22))
+            screen.blit(e2_img, (sx, card2_rect.y + 20))
+            screen.blit(t2, (sx + e2_img.get_width() + 8, card2_rect.y + 22))
         else:
             screen.blit(t2, (card2_rect.centerx - t2.get_width() // 2, card2_rect.y + 20))
         if preview_cheetah and preview_gazelle:
@@ -576,13 +537,11 @@ def character_select_menu(screen, assets):
         pygame.draw.rect(screen, c3_bg, card3_rect, border_radius=16)
         pygame.draw.rect(screen, c3_border, card3_rect, 4 if hover3 else 2, border_radius=16)
         t3 = font_card_title.render(t("hero_otter"), True, (0, 115, 175))
-        emoji_o = assets.get("emoji_otter")
-        if emoji_o:
-            e3 = pygame.transform.scale(emoji_o, (30, 30))
-            tot_w = t3.get_width() + e3.get_width() + 8
+        if e3_img:
+            tot_w = t3.get_width() + e3_img.get_width() + 8
             sx = card3_rect.centerx - tot_w // 2
-            screen.blit(e3, (sx, card3_rect.y + 20))
-            screen.blit(t3, (sx + e3.get_width() + 8, card3_rect.y + 22))
+            screen.blit(e3_img, (sx, card3_rect.y + 20))
+            screen.blit(t3, (sx + e3_img.get_width() + 8, card3_rect.y + 22))
         else:
             screen.blit(t3, (card3_rect.centerx - t3.get_width() // 2, card3_rect.y + 20))
         if preview_otter and preview_fish:
@@ -598,7 +557,7 @@ def character_select_menu(screen, assets):
         btn3.draw(screen, mouse_pos)
         pygame.display.flip()
         clock.tick(60)
-def main_menu(screen, selected_char, assets, completed_levels):
+def main_menu(screen, selected_char, assets, completed_levels, initial_chapter=None):
     global IS_FULLSCREEN
     
     active_levels = get_levels_for_char(selected_char)
@@ -621,6 +580,16 @@ def main_menu(screen, selected_char, assets, completed_levels):
     icon_switch = pygame.transform.scale(assets["emoji_switch"], (16, 16)) if assets.get("emoji_switch") else None
     icon_custom = pygame.transform.scale(assets["emoji_custom"], (16, 16)) if assets.get("emoji_custom") else None
     icon_editor = pygame.transform.scale(assets["emoji_editor"], (16, 16)) if assets.get("emoji_editor") else None
+    hero_emoji_img = assets.get(f"emoji_{selected_char}")
+    mini_hero = pygame.transform.scale(hero_emoji_img, (22, 22)) if hero_emoji_img else None
+    if selected_char == "otter":
+        target_emoji_key = "emoji_fish"
+    elif selected_char == "giraffe":
+        target_emoji_key = "emoji_leaf"
+    else:
+        target_emoji_key = "emoji_gazelle"
+    target_emoji_img = assets.get(target_emoji_key)
+    mini_target = pygame.transform.scale(target_emoji_img, (22, 22)) if target_emoji_img else None
 
     # Header action buttons
     fs_w = 100
@@ -656,12 +625,15 @@ def main_menu(screen, selected_char, assets, completed_levels):
 
     reposition_header_buttons(screen.get_width())
 
-    # Start at chapter of first uncompleted level
-    current_chapter = 0
-    for i in range(len(active_levels)):
-        if i not in completed_levels:
-            current_chapter = i // 20
-            break
+    # Start at remembered chapter or chapter of first uncompleted level
+    if initial_chapter is not None:
+        current_chapter = max(0, min(9, int(initial_chapter)))
+    else:
+        current_chapter = 0
+        for i in range(len(active_levels)):
+            if i not in completed_levels:
+                current_chapter = i // 20
+                break
 
     # Chapter nav buttons
     btn_prev = Button(50, 150, 100, 36, t("prev_chapter"), (200, 225, 255), (225, 240, 255), "PREV_CHAP", font_size=22)
@@ -674,6 +646,7 @@ def main_menu(screen, selected_char, assets, completed_levels):
         btn_lang.text = get_lang()
         btn_mute.text = t("sound_off") if sound_manager.is_muted else t("sound_on")
         btn_mute.color = (255, 180, 180) if sound_manager.is_muted else (210, 240, 210)
+        btn_mute.hover_color = (255, 205, 205) if sound_manager.is_muted else (230, 250, 230)
         btn_change_hero.text = t("switch_hero")
         btn_custom.text = t("play_custom")
         btn_editor.text = t("level_editor")
@@ -798,10 +771,8 @@ def main_menu(screen, selected_char, assets, completed_levels):
             screen.fill((135, 206, 235))
 
         # Sticky Top Header Bar
-        header_bar = pygame.Surface((screen.get_width(), 138))
-        header_bar.fill((255, 255, 255))
-        pygame.draw.line(header_bar, (180, 180, 180), (0, 137), (screen.get_width(), 137), 2)
-        screen.blit(header_bar, (0, 0))
+        pygame.draw.rect(screen, (255, 255, 255), (0, 0, screen.get_width(), 138))
+        pygame.draw.line(screen, (180, 180, 180), (0, 137), (screen.get_width(), 137), 2)
 
         # Title
         title = font_title.render("SavannaCode!", True, (0, 100, 0))
@@ -814,9 +785,7 @@ def main_menu(screen, selected_char, assets, completed_levels):
         screen.blit(s1, (cx, badge_y))
         cx += s1.get_width() + 4
 
-        hero_emoji_img = assets.get(f"emoji_{selected_char}")
-        if hero_emoji_img:
-            mini_hero = pygame.transform.scale(hero_emoji_img, (22, 22))
+        if mini_hero:
             screen.blit(mini_hero, (cx, badge_y - 2))
             cx += mini_hero.get_width() + 6
 
@@ -824,15 +793,7 @@ def main_menu(screen, selected_char, assets, completed_levels):
         screen.blit(s2, (cx, badge_y))
         cx += s2.get_width() + 4
 
-        if selected_char == "otter":
-            target_emoji_key = "emoji_fish"
-        elif selected_char == "giraffe":
-            target_emoji_key = "emoji_leaf"
-        else:
-            target_emoji_key = "emoji_gazelle"
-        target_emoji_img = assets.get(target_emoji_key)
-        if target_emoji_img:
-            mini_target = pygame.transform.scale(target_emoji_img, (22, 22))
+        if mini_target:
             screen.blit(mini_target, (cx, badge_y - 2))
             cx += mini_target.get_width() + 6
 
@@ -1066,10 +1027,13 @@ def main():
         btn_ingame_speed.text = f"1x {t('speed_normal')}" if (executor and executor.speed_mode == "NORMAL") else f"2x {t('speed_fast')}"
         btn_ingame_mute.text = t("sound_off") if sound_manager.is_muted else t("sound_on")
         btn_ingame_mute.color = (255, 180, 180) if sound_manager.is_muted else (210, 240, 210)
+        btn_ingame_mute.hover_color = (255, 205, 205) if sound_manager.is_muted else (230, 250, 230)
         esc_target = t("level_editor") if (playing_custom and custom_from_editor) else t("menu")
         btn_ingame_back.text = f"ESC: {esc_target}"
+        c_info = CHARACTERS[selected_character]
+        hx = MARGIN + (22 + 8 if assets.get(f"emoji_{selected_character}") else 0) + header_sub_font.size(c_info["name"])[0] + 14
+        btn_ingame_back.rect.x = hx
         if level:
-            c_info = CHARACTERS[selected_character]
             lvl_title = level.get_title(current_level_idx, selected_character, get_lang(), include_prefix=True) if hasattr(level, 'get_title') else getattr(level, 'name', '')
             pygame.display.set_caption(f"SavannaCode - {c_info['name']} - {lvl_title}")
 
@@ -1169,6 +1133,13 @@ def main():
     crash_overlay = pygame.Surface((LOGICAL_WIDTH, LOGICAL_HEIGHT), pygame.SRCALPHA)
     crash_overlay.fill((255, 0, 0, 50))
     completed_levels = load_progress(selected_character)
+    last_chapter_by_char = {}
+    scaled_hero_emojis = {
+        ch: pygame.transform.scale(assets[f"emoji_{ch}"], (22, 22))
+        for ch in ("giraffe", "cheetah", "otter")
+        if assets.get(f"emoji_{ch}")
+    }
+    star_surf = pygame.transform.scale(assets["emoji_star"], (32, 32)) if assets.get("emoji_star") else None
     # Level variables
     level = game_state = ui = executor = offset_x = offset_y = tile_size = level_assets = obstacle_types = ground_types = last_player_pos = None
     last_game_state = "IDLE"
@@ -1180,7 +1151,10 @@ def main():
             state = "MENU"
             continue
         elif state == "MENU":
-            menu_action = main_menu(screen, selected_character, assets, completed_levels)
+            menu_action = main_menu(
+                screen, selected_character, assets, completed_levels,
+                initial_chapter=last_chapter_by_char.get(selected_character)
+            )
             if menu_action == "SWITCH_HERO":
                 state = "CHAR_SELECT"
                 continue
@@ -1196,6 +1170,7 @@ def main():
                 continue
             else:
                 current_level_idx = menu_action
+                last_chapter_by_char[selected_character] = current_level_idx // 20
                 state = "PLAYING"
                 screen, level, game_state, ui, executor, offset_x, offset_y, tile_size, level_assets, obstacle_types, ground_types, last_player_pos = load_level(current_level_idx)
                 refresh_ingame_headers()
@@ -1277,6 +1252,7 @@ def main():
                                     state = "MENU"
                         elif current_level_idx < len(get_levels_for_char(selected_character)) - 1:
                             current_level_idx += 1
+                            last_chapter_by_char[selected_character] = current_level_idx // 20
                             screen, level, game_state, ui, executor, offset_x, offset_y, tile_size, level_assets, obstacle_types, ground_types, last_player_pos = load_level(current_level_idx)
                             refresh_ingame_headers()
                         else:
@@ -1325,6 +1301,7 @@ def main():
                         last_game_state = "RUNNING"
                     elif action == "STOP":
                         executor.stop()
+                        particles.clear()
                         last_player_pos = (game_state.giraffe.grid_x, game_state.giraffe.grid_y)
                         last_game_state = "IDLE"
                     elif action == "CLEAR":
@@ -1395,6 +1372,7 @@ def main():
                         else:
                             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                                 executor.stop()
+                                particles.clear()
                                 last_player_pos = (game_state.giraffe.grid_x, game_state.giraffe.grid_y)
                                 last_game_state = "IDLE"
                             elif event.key == pygame.K_s:
@@ -1430,6 +1408,7 @@ def main():
                                     state = "MENU"
                         elif current_level_idx < len(get_levels_for_char(selected_character)) - 1:
                             current_level_idx += 1
+                            last_chapter_by_char[selected_character] = current_level_idx // 20
                             screen, level, game_state, ui, executor, offset_x, offset_y, tile_size, level_assets, obstacle_types, ground_types, last_player_pos = load_level(current_level_idx)
                             refresh_ingame_headers()
                         else:
@@ -1502,9 +1481,8 @@ def main():
             screen.fill((135, 206, 235))
             # Header Row 1: Hero icon, Character name, and Back button (top left)
             hx = MARGIN
-            hero_emoji_img = level_assets.get(f"emoji_{selected_character}")
-            if hero_emoji_img:
-                h_icon = pygame.transform.scale(hero_emoji_img, (22, 22))
+            h_icon = scaled_hero_emojis.get(selected_character)
+            if h_icon:
                 screen.blit(h_icon, (hx, 13))
                 hx += h_icon.get_width() + 8
             c_info = CHARACTERS[selected_character]
@@ -1569,8 +1547,6 @@ def main():
                 win_text = char_info['win_text']
                 surf1 = font.render(win_text, True, (255, 255, 255))
                 surf2 = font_sub_prompt.render(prompt.strip(), True, (240, 255, 240))
-                star_img = level_assets.get("emoji_star")
-                star_surf = pygame.transform.scale(star_img, (32, 32)) if star_img else None
                 star_w = star_surf.get_width() + 8 if star_surf else 0
 
                 row1_w = surf1.get_width() + star_w

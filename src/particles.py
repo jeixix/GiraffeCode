@@ -6,6 +6,9 @@ collisions, leaf eating celebrations, and level completion confetti.
 import random
 import pygame
 
+_PARTICLE_SURF_CACHE = {}
+
+
 class Particle:
     __slots__ = ("x", "y", "vx", "vy", "color", "radius", "life", "max_life", "gravity", "shape", "angle", "v_angle")
 
@@ -36,28 +39,32 @@ class Particle:
         if self.life <= 0:
             return
         alpha = int(255 * (self.life / self.max_life))
+        q_alpha = (alpha // 8) * 8
         cur_rad = max(1, int(self.radius * (self.life / self.max_life)))
-        
-        if self.shape == "leaf":
-            # Small fluttering diamond / leaf shape
-            s = cur_rad * 2 + 2
-            leaf_surf = pygame.Surface((s, s), pygame.SRCALPHA)
-            pts = [(s // 2, 0), (s, s // 2), (s // 2, s), (0, s // 2)]
-            pygame.draw.polygon(leaf_surf, (*self.color, alpha), pts)
-            surface.blit(leaf_surf, (int(self.x - s // 2), int(self.y - s // 2)))
-        elif self.shape == "confetti":
-            # Rectangular spinning paper flake
-            w = max(2, cur_rad * 2)
-            h = max(2, int(cur_rad * 1.4))
-            c_surf = pygame.Surface((w, h), pygame.SRCALPHA)
-            c_surf.fill((*self.color, alpha))
-            surface.blit(c_surf, (int(self.x - w // 2), int(self.y - h // 2)))
-        else:
-            # Circle with alpha
-            s = cur_rad * 2 + 2
-            circ_surf = pygame.Surface((s, s), pygame.SRCALPHA)
-            pygame.draw.circle(circ_surf, (*self.color, alpha), (s // 2, s // 2), cur_rad)
-            surface.blit(circ_surf, (int(self.x - s // 2), int(self.y - s // 2)))
+        key = (self.shape, cur_rad, self.color, q_alpha)
+
+        cached = _PARTICLE_SURF_CACHE.get(key)
+        if cached is None:
+            if len(_PARTICLE_SURF_CACHE) > 512:
+                _PARTICLE_SURF_CACHE.clear()
+            if self.shape == "leaf":
+                s = cur_rad * 2 + 2
+                cached = pygame.Surface((s, s), pygame.SRCALPHA)
+                pts = [(s // 2, 0), (s, s // 2), (s // 2, s), (0, s // 2)]
+                pygame.draw.polygon(cached, (*self.color, q_alpha), pts)
+            elif self.shape == "confetti":
+                w = max(2, cur_rad * 2)
+                h = max(2, int(cur_rad * 1.4))
+                cached = pygame.Surface((w, h), pygame.SRCALPHA)
+                cached.fill((*self.color, q_alpha))
+            else:
+                s = cur_rad * 2 + 2
+                cached = pygame.Surface((s, s), pygame.SRCALPHA)
+                pygame.draw.circle(cached, (*self.color, q_alpha), (s // 2, s // 2), cur_rad)
+            _PARTICLE_SURF_CACHE[key] = cached
+
+        w, h = cached.get_size()
+        surface.blit(cached, (int(self.x - w // 2), int(self.y - h // 2)))
 
 
 class ParticleSystem:

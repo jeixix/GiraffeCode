@@ -13,47 +13,7 @@ from src.levels import Level
 from src.sound import sound_manager
 from src.ui import Button, load_icon, get_cached_font
 from src.i18n import t, get_lang, toggle_lang
-
-def get_base_data_dir():
-    r"""
-    Returns directory where user data/saves should persist.
-    - If Android: saves in ANDROID_PRIVATE app data directory.
-    - If portable/dev: saves in project or executable directory if writable.
-    - If installed in read-only location (e.g. C:\Program Files): saves in %APPDATA%\SavannaCode.
-    """
-    android_data = os.environ.get("ANDROID_PRIVATE") or os.environ.get("ANDROID_ARGUMENT")
-    if android_data and os.path.exists(android_data):
-        return android_data
-
-    if getattr(sys, "frozen", False):
-        exe_dir = os.path.dirname(sys.executable)
-        test_file = os.path.join(exe_dir, ".perm_test")
-        try:
-            with open(test_file, "w") as f:
-                f.write("")
-            os.remove(test_file)
-            return exe_dir
-        except (OSError, PermissionError):
-            appdata = os.getenv("APPDATA") or os.getenv("LOCALAPPDATA") or os.path.expanduser("~")
-            savanna_dir = os.path.join(appdata, "SavannaCode")
-            try:
-                os.makedirs(savanna_dir, exist_ok=True)
-                return savanna_dir
-            except Exception:
-                return exe_dir
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-def get_resource_path(relative_path):
-    android_app = os.environ.get("ANDROID_APP_PATH") or os.environ.get("ANDROID_ARGUMENT")
-    if android_app:
-        candidate = os.path.join(android_app, relative_path)
-        if os.path.exists(candidate):
-            return candidate
-    try:
-        base_path = sys._MEIPASS
-    except Exception:
-        base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base_path, relative_path)
+from src.paths import get_base_data_dir, get_resource_path
 
 def get_custom_levels_path():
     try:
@@ -245,11 +205,16 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
 
     # Setup Buttons
     btn_menu = Button(20, 15, 140, 40, t("ed_back"), (220, 220, 220), (240, 240, 240), "MENU", font_size=20)
-    btn_fs = Button(screen.get_width() - 170, 15, 150, 40,
+    btn_fs = Button(screen.get_width() - 110, 15, 95, 40,
                     t("windowed") if is_fullscreen_getter() else t("fullscreen"),
                     (100, 150, 255), (150, 200, 255), "TOGGLE_FS", font_size=20)
-    btn_lang = Button(screen.get_width() - 245, 15, 65, 40, get_lang(),
+    btn_lang = Button(btn_fs.rect.left - 8 - 56, 15, 56, 40, get_lang(),
                       (190, 225, 255), (220, 240, 255), "TOGGLE_LANG", font_size=20)
+    btn_mute = Button(btn_lang.rect.left - 8 - 110, 15, 110, 40,
+                      t("sound_off") if sound_manager.is_muted else t("sound_on"),
+                      (255, 180, 180) if sound_manager.is_muted else (210, 240, 210),
+                      (255, 205, 205) if sound_manager.is_muted else (230, 250, 230),
+                      "TOGGLE_MUTE", font_size=20)
 
     def is_state_aquatic():
         return selected_char == "otter"
@@ -288,16 +253,30 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                       t("ed_save_level"), (255, 200, 80), (255, 220, 120), "SAVE_LEVEL", icon=icon_save, icon_pos="right", font_size=22)
 
     all_ui_buttons = tool_buttons + [
-        btn_menu, btn_fs, btn_lang,
+        btn_menu, btn_fs, btn_lang, btn_mute,
         btn_w_minus, btn_w_plus, btn_h_minus, btn_h_plus,
         btn_prev, btn_next, btn_new, btn_clear, btn_del,
         btn_test_play, btn_save
     ]
 
+    def reposition_editor_header():
+        scr_w = screen.get_width()
+        scr_h = screen.get_height()
+        btn_fs.rect.x = scr_w - 110
+        btn_lang.rect.x = btn_fs.rect.left - 8 - 56
+        btn_mute.rect.x = btn_lang.rect.left - 8 - 110
+        btn_test_play.rect.x = scr_w // 2 - 210
+        btn_test_play.rect.y = scr_h - 75
+        btn_save.rect.x = scr_w // 2 + 10
+        btn_save.rect.y = scr_h - 75
+
     def refresh_editor_texts():
         btn_menu.text = t("ed_back")
         btn_fs.text = t("windowed") if is_fullscreen_getter() else t("fullscreen")
         btn_lang.text = get_lang()
+        btn_mute.text = t("sound_off") if sound_manager.is_muted else t("sound_on")
+        btn_mute.color = (255, 180, 180) if sound_manager.is_muted else (210, 240, 210)
+        btn_mute.hover_color = (255, 205, 205) if sound_manager.is_muted else (230, 250, 230)
         tool_buttons[0].text = t("ed_hero_start")
         tool_buttons[1].text = t("ed_goal_target")
         tool_buttons[2].text = t("ed_rock")
@@ -310,6 +289,8 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
         btn_del.text = t("ed_delete_lvl")
         btn_test_play.text = t("ed_test_play")
         btn_save.text = t("ed_save_level")
+
+    ed_icon = pygame.transform.scale(assets["emoji_editor"], (30, 30)) if assets.get("emoji_editor") else None
 
     mouse_down = False
     last_drag_cell = None
@@ -413,18 +394,14 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                     menu_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
                     menu_overlay.fill((255, 255, 255, 140))
                     btn_fs.text = t("windowed") if is_fullscreen_getter() else t("fullscreen")
-                    btn_fs.rect.x = screen.get_width() - 170
-                    btn_lang.rect.x = screen.get_width() - 245
-                    btn_test_play.rect.x = screen.get_width() // 2 - 210
-                    btn_test_play.rect.y = screen.get_height() - 75
-                    btn_save.rect.x = screen.get_width() // 2 + 10
-                    btn_save.rect.y = screen.get_height() - 75
+                    reposition_editor_header()
                 elif event.key == pygame.K_l:
                     toggle_lang()
                     refresh_editor_texts()
                     sound_manager.play_click()
                 elif event.key == pygame.K_m:
                     sound_manager.toggle_mute()
+                    refresh_editor_texts()
                     sound_manager.play_click()
                 elif event.key in (pygame.K_ESCAPE, getattr(pygame, "K_AC_BACK", -999)):
                     sound_manager.play_click()
@@ -478,15 +455,15 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                     menu_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
                     menu_overlay.fill((255, 255, 255, 140))
                     btn_fs.text = t("windowed") if is_fullscreen_getter() else t("fullscreen")
-                    btn_fs.rect.x = screen.get_width() - 170
-                    btn_lang.rect.x = screen.get_width() - 245
-                    btn_test_play.rect.x = screen.get_width() // 2 - 210
-                    btn_test_play.rect.y = screen.get_height() - 75
-                    btn_save.rect.x = screen.get_width() // 2 + 10
-                    btn_save.rect.y = screen.get_height() - 75
+                    reposition_editor_header()
 
                 elif act == "TOGGLE_LANG":
                     toggle_lang()
+                    refresh_editor_texts()
+                    sound_manager.play_click()
+
+                elif act == "TOGGLE_MUTE":
+                    sound_manager.toggle_mute()
                     refresh_editor_texts()
                     sound_manager.play_click()
 
@@ -641,30 +618,35 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
             screen.fill((135, 206, 235))
 
         # Top Bar
-        top_bar = pygame.Surface((screen.get_width(), 70))
-        top_bar.fill((255, 255, 255))
-        pygame.draw.line(top_bar, (190, 190, 190), (0, 69), (screen.get_width(), 69), 2)
-        screen.blit(top_bar, (0, 0))
+        pygame.draw.rect(screen, (255, 255, 255), (0, 0, screen.get_width(), 70))
+        pygame.draw.line(screen, (190, 190, 190), (0, 69), (screen.get_width(), 69), 2)
 
-        if assets.get("emoji_editor"):
-            ed_icon = pygame.transform.scale(assets["emoji_editor"], (30, 30))
+        if ed_icon:
             screen.blit(ed_icon, (180, 20))
             title = font_title.render(t("level_editor"), True, (0, 100, 0))
             screen.blit(title, (218, 16))
+            title_right = 218 + title.get_width()
         else:
             title = font_title.render(t("level_editor"), True, (0, 100, 0))
             screen.blit(title, (180, 16))
+            title_right = 180 + title.get_width()
 
-        # Level name badge in header
+        # Level name badge in header (auto-fitted before mute button)
         level_display_name = state.get("name", "Custom Level")
-        lvl_lbl = font_ui_bold.render(t("ed_editing").format(name=level_display_name), True, (50, 50, 50))
-        screen.blit(lvl_lbl, (460, 24))
+        lvl_txt = t("ed_editing").format(name=level_display_name)
+        lbl_x = max(title_right + 18, 430)
+        max_lbl_w = max(80, btn_mute.rect.left - 12 - lbl_x)
+        lbl_sz = 28
+        lbl_font = get_cached_font(lbl_sz)
+        while lbl_font.size(lvl_txt)[0] > max_lbl_w and lbl_sz > 16:
+            lbl_sz -= 1
+            lbl_font = get_cached_font(lbl_sz)
+        lvl_lbl = lbl_font.render(lvl_txt, True, (50, 50, 50))
+        screen.blit(lvl_lbl, (lbl_x, 35 - lvl_lbl.get_height() // 2))
 
         # Left Sidebar Panel
-        sidebar = pygame.Surface((190, screen.get_height() - 70))
-        sidebar.fill((248, 248, 248))
-        pygame.draw.line(sidebar, (200, 200, 200), (189, 0), (189, sidebar.get_height()), 2)
-        screen.blit(sidebar, (0, 70))
+        pygame.draw.rect(screen, (248, 248, 248), (0, 70, 190, screen.get_height() - 70))
+        pygame.draw.line(screen, (200, 200, 200), (189, 70), (189, screen.get_height()), 2)
 
         # Section Labels
         s_tool = font_ui_bold.render(t("ed_tools"), True, (60, 60, 60))
@@ -710,6 +692,7 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
 
         # Draw remaining buttons
         btn_menu.draw(screen, mouse_pos)
+        btn_mute.draw(screen, mouse_pos)
         btn_fs.draw(screen, mouse_pos)
         btn_lang.draw(screen, mouse_pos)
         btn_w_minus.draw(screen, mouse_pos)
@@ -787,7 +770,7 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                             else:
                                 pygame.draw.rect(screen, (120, 120, 120), cell_rect)
                     else:
-                        if t_type == "water":
+                        if t_type in ("water", "land"):
                             if scaled_tiles["water"]:
                                 screen.blit(scaled_tiles["water"], cell_rect)
                             else:

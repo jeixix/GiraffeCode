@@ -1,5 +1,6 @@
 # Virtual environment
 venv/
+.venv/
 env/
 
 # Python cache
@@ -20,12 +21,13 @@ bin/
 
 # Temporary AI debug scripts
 patch_main.py
-remove_bg.py
+/remove_bg.py
 rename_levels.py
 test_dummy*.py
 test_space.py
 crash.log
 *.log
+.perm_test
 
 # System & IDE files
 .DS_Store

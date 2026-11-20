@@ -6,10 +6,10 @@ Loads from assets/ if present, or procedurally generates and caches the
 import os
 import math
 import pygame
-from PIL import Image, ImageDraw
 
 
 def _draw_polygon_smooth(img, points, fill, outline=None, width=10):
+    from PIL import ImageDraw
     draw = ImageDraw.Draw(img)
     if fill:
         draw.polygon(points, fill=fill)
@@ -23,6 +23,7 @@ def _draw_polygon_smooth(img, points, fill, outline=None, width=10):
 
 
 def _create_walk_frames_pil(img):
+    from PIL import Image
     w, h = img.size
     frame1 = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     frame2 = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -48,6 +49,7 @@ def _create_walk_frames_pil(img):
 
 
 def _build_otter_pil():
+    from PIL import Image, ImageDraw
     S = 2048
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -164,6 +166,7 @@ def _build_otter_pil():
 
 
 def _build_fish_pil():
+    from PIL import Image, ImageDraw
     S = 2048
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -264,11 +267,21 @@ def load_or_generate_otter_assets(assets_dir, load_image_fn):
         result["emoji_fish"] = e_fish
         return result
 
-    otter_pil = _build_otter_pil()
-    fish_pil = _build_fish_pil()
-    w1_pil, w2_pil = _create_walk_frames_pil(otter_pil)
-    e_otter_pil = otter_pil.resize((72, 72), Image.Resampling.LANCZOS)
-    e_fish_pil = fish_pil.resize((72, 72), Image.Resampling.LANCZOS)
+    try:
+        from PIL import Image
+        otter_pil = _build_otter_pil()
+        fish_pil = _build_fish_pil()
+        w1_pil, w2_pil = _create_walk_frames_pil(otter_pil)
+        e_otter_pil = otter_pil.resize((72, 72), Image.Resampling.LANCZOS)
+        e_fish_pil = fish_pil.resize((72, 72), Image.Resampling.LANCZOS)
+    except ImportError:
+        result["otter"] = otter_s
+        if otter_w1 or otter_w2 or otter_s:
+            result["otter_walk"] = [otter_w1 or otter_s, otter_w2 or otter_s]
+        result["fish"] = fish_s
+        result["emoji_otter"] = e_otter
+        result["emoji_fish"] = e_fish
+        return result
 
     # Attempt to save to assets_dir if writable
     if assets_dir and os.path.isdir(assets_dir):

@@ -3,20 +3,8 @@ Audio manager for SavannaCode / GiraffeCode.
 Handles sound effect playback with graceful fallback when audio devices are absent.
 """
 import os
-import sys
 import pygame
-
-def get_resource_path(relative_path):
-    android_app = os.environ.get("ANDROID_APP_PATH") or os.environ.get("ANDROID_ARGUMENT")
-    if android_app:
-        candidate = os.path.join(android_app, relative_path)
-        if os.path.exists(candidate):
-            return candidate
-    try:
-        base_path = sys._MEIPASS
-    except Exception:
-        base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base_path, relative_path)
+from src.paths import get_resource_path
 
 class SoundManager:
     def __init__(self):

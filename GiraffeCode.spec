@@ -19,11 +19,19 @@ try:
 except Exception as _e:
     print(f"Warning: could not pre-generate otter assets: {_e}")
 
+import glob
+
+_UNUSED_ASSETS = {"cheetah.jpg", "gazelle.jpg", "giraffe.jpg", "rock.jpg", "tree.jpg"}
+_BUNDLED_ASSETS = [
+    (p, 'assets') for p in sorted(glob.glob('assets/*'))
+    if os.path.isfile(p) and os.path.basename(p) not in _UNUSED_ASSETS
+]
+
 a = Analysis(
     ['src/main.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets/*', 'assets')],
+    datas=_BUNDLED_ASSETS,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
