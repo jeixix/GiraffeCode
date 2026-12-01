@@ -6,6 +6,11 @@ import os
 import sys
 
 
+def is_android():
+    """Returns True when running inside a Python-for-Android / Buildozer runtime."""
+    return bool(os.environ.get("ANDROID_PRIVATE") or os.environ.get("ANDROID_ARGUMENT"))
+
+
 def get_base_data_dir():
     r"""
     Returns directory where user data/saves should persist.

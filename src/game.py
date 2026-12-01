@@ -4,16 +4,16 @@ import os
 import json
 import random
 import math
-from src.levels import LEVELS, OTTER_LEVELS, Level, get_levels_for_char
+from src.levels import Level, get_levels_for_char
 from src.game_state import GameState
 from src.ui import UI, Button, get_cached_font
 from src.executor import Executor
 from src.sound import sound_manager
 from src.editor import level_editor_screen, custom_dict_to_level, load_custom_levels
-from src.i18n import t, get_lang, set_lang, toggle_lang
+from src.i18n import t, get_lang, toggle_lang
 from src.particles import particles
 from src.otter_assets import load_or_generate_otter_assets
-from src.paths import get_base_data_dir, get_resource_path
+from src.paths import get_base_data_dir, get_resource_path, is_android
 
 TILE_SIZE = 80
 UI_HEIGHT = 150
@@ -28,7 +28,8 @@ def set_fullscreen(val):
     IS_FULLSCREEN = val
 
 def get_screen():
-    flags = pygame.SCALED | pygame.FULLSCREEN if IS_FULLSCREEN else pygame.SCALED
+    use_fs = IS_FULLSCREEN or is_android()
+    flags = pygame.SCALED | pygame.FULLSCREEN if use_fs else pygame.SCALED
     return pygame.display.set_mode((LOGICAL_WIDTH, LOGICAL_HEIGHT), flags)
 
 def get_char_info(char_key):
@@ -364,8 +365,11 @@ def character_select_menu(screen, assets):
 
     def reposition_char_elements():
         scr_w = screen.get_width()
-        btn_fs.rect.x = scr_w - 110
-        btn_lang.rect.x = btn_fs.rect.left - 8 - 56
+        if is_android():
+            btn_lang.rect.x = scr_w - 15 - 56
+        else:
+            btn_fs.rect.x = scr_w - 110
+            btn_lang.rect.x = btn_fs.rect.left - 8 - 56
         btn_mute.rect.x = btn_lang.rect.left - 8 - 110
         s_x = (scr_w - tot_cards_w) // 2
         card1_rect.x = s_x
@@ -374,6 +378,8 @@ def character_select_menu(screen, assets):
         btn1.rect.x = card1_rect.x + 22
         btn2.rect.x = card2_rect.x + 22
         btn3.rect.x = card3_rect.x + 22
+
+    reposition_char_elements()
 
     def refresh_char_texts():
         btn_fs.text = t("windowed") if IS_FULLSCREEN else t("fullscreen")
@@ -408,17 +414,21 @@ def character_select_menu(screen, assets):
                 elif event.key == pygame.K_m:
                     sound_manager.toggle_mute()
                     refresh_char_texts()
+                elif event.key in (pygame.K_ESCAPE, getattr(pygame, "K_AC_BACK", -999)):
+                    pygame.quit()
+                    sys.exit()
 
-            fs_act = btn_fs.handle_event(event)
-            if fs_act:
-                IS_FULLSCREEN = not IS_FULLSCREEN
-                screen = get_screen()
-                menu_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
-                menu_overlay.fill((255, 255, 255, 140))
-                if assets.get("menu_bg_raw"):
-                    bg_image = pygame.transform.scale(assets["menu_bg_raw"], screen.get_size())
-                reposition_char_elements()
-                refresh_char_texts()
+            if not is_android():
+                fs_act = btn_fs.handle_event(event)
+                if fs_act:
+                    IS_FULLSCREEN = not IS_FULLSCREEN
+                    screen = get_screen()
+                    menu_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+                    menu_overlay.fill((255, 255, 255, 140))
+                    if assets.get("menu_bg_raw"):
+                        bg_image = pygame.transform.scale(assets["menu_bg_raw"], screen.get_size())
+                    reposition_char_elements()
+                    refresh_char_texts()
 
             lang_act = btn_lang.handle_event(event)
             if lang_act:
@@ -476,7 +486,8 @@ def character_select_menu(screen, assets):
         # Header buttons
         btn_mute.draw(screen, mouse_pos)
         btn_lang.draw(screen, mouse_pos)
-        btn_fs.draw(screen, mouse_pos)
+        if not is_android():
+            btn_fs.draw(screen, mouse_pos)
 
         # Draw Card 1: Giraffe
         hover1 = card1_rect.collidepoint(mouse_pos)
@@ -610,10 +621,14 @@ def main_menu(screen, selected_char, assets, completed_levels, initial_chapter=N
     btn_editor = Button(0, top_y, ed_w, btn_h, t("level_editor"), (255, 185, 60), (255, 215, 110), "LEVEL_EDITOR", icon=icon_editor, icon_pos="right", font_size=20)
 
     def reposition_header_buttons(scr_w):
-        btn_fs.rect.width = fs_w
-        btn_fs.rect.x = scr_w - 18 - fs_w
-        btn_lang.rect.width = lang_w
-        btn_lang.rect.x = btn_fs.rect.left - gap - lang_w
+        if is_android():
+            btn_lang.rect.width = lang_w
+            btn_lang.rect.x = scr_w - 18 - lang_w
+        else:
+            btn_fs.rect.width = fs_w
+            btn_fs.rect.x = scr_w - 18 - fs_w
+            btn_lang.rect.width = lang_w
+            btn_lang.rect.x = btn_fs.rect.left - gap - lang_w
         btn_mute.rect.width = mute_w
         btn_mute.rect.x = btn_lang.rect.left - gap - mute_w
         btn_change_hero.rect.width = hero_w
@@ -689,6 +704,7 @@ def main_menu(screen, selected_char, assets, completed_levels, initial_chapter=N
                 elif event.key == pygame.K_l:
                     toggle_lang()
                     refresh_menu_texts()
+                    sound_manager.play_click()
 
             # Handle header buttons
             hero_act = btn_change_hero.handle_event(event)
@@ -710,21 +726,23 @@ def main_menu(screen, selected_char, assets, completed_levels, initial_chapter=N
                     return ("PLAY_CUSTOM", custom_lvl)
                 else:
                     return "LEVEL_EDITOR"
-            fs_act = btn_fs.handle_event(event)
-            if fs_act:
-                IS_FULLSCREEN = not IS_FULLSCREEN
-                screen = get_screen()
-                menu_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
-                menu_overlay.fill((255, 255, 255, 140))
-                if assets.get("menu_bg_raw"):
-                    bg_image = pygame.transform.scale(assets["menu_bg_raw"], screen.get_size())
-                reposition_header_buttons(screen.get_width())
-                btn_next.rect.x = screen.get_width() - 150
-                refresh_menu_texts()
+            if not is_android():
+                fs_act = btn_fs.handle_event(event)
+                if fs_act:
+                    IS_FULLSCREEN = not IS_FULLSCREEN
+                    screen = get_screen()
+                    menu_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+                    menu_overlay.fill((255, 255, 255, 140))
+                    if assets.get("menu_bg_raw"):
+                        bg_image = pygame.transform.scale(assets["menu_bg_raw"], screen.get_size())
+                    reposition_header_buttons(screen.get_width())
+                    btn_next.rect.x = screen.get_width() - 150
+                    refresh_menu_texts()
             lang_act = btn_lang.handle_event(event)
             if lang_act:
                 toggle_lang()
                 refresh_menu_texts()
+                sound_manager.play_click()
             mute_act = btn_mute.handle_event(event)
             if mute_act:
                 sound_manager.toggle_mute()
@@ -810,7 +828,8 @@ def main_menu(screen, selected_char, assets, completed_levels, initial_chapter=N
         btn_change_hero.draw(screen, mouse_pos)
         btn_mute.draw(screen, mouse_pos)
         btn_lang.draw(screen, mouse_pos)
-        btn_fs.draw(screen, mouse_pos)
+        if not is_android():
+            btn_fs.draw(screen, mouse_pos)
 
         # Chapter Navigation Bar
         btn_prev.draw(screen, mouse_pos)
@@ -1020,6 +1039,10 @@ def main():
     btn_ingame_speed = Button(LOGICAL_WIDTH - 215, 8, 88, 32, "1x Normal", (255, 230, 140), (255, 245, 175), "SPEED", font_size=18)
     btn_ingame_mute = Button(LOGICAL_WIDTH - 325, 8, 102, 32, t("sound_off") if sound_manager.is_muted else t("sound_on"), (255, 180, 180) if sound_manager.is_muted else (210, 240, 210), (255, 205, 205) if sound_manager.is_muted else (230, 250, 230), "MUTE", font_size=18)
     btn_ingame_back = Button(MARGIN, 8, 120, 32, f"ESC: {t('menu')}", (235, 240, 245), (255, 225, 175), "BACK_MENU", font_size=18)
+    if is_android():
+        btn_ingame_lang.rect.x = LOGICAL_WIDTH - 63
+        btn_ingame_speed.rect.x = btn_ingame_lang.rect.left - 7 - 88
+        btn_ingame_mute.rect.x = btn_ingame_speed.rect.left - 7 - 102
 
     def refresh_ingame_headers():
         btn_ingame_fs.text = t("btn_fs_windowed") if IS_FULLSCREEN else t("btn_fs_fullscreen")
@@ -1207,7 +1230,7 @@ def main():
                     refresh_ingame_headers()
 
                 # In-game top header buttons
-                if btn_ingame_fs.handle_event(event):
+                if not is_android() and btn_ingame_fs.handle_event(event):
                     IS_FULLSCREEN = not IS_FULLSCREEN
                     screen = get_screen()
                     refresh_ingame_headers()
@@ -1216,10 +1239,12 @@ def main():
                     toggle_lang()
                     ui.refresh_labels()
                     refresh_ingame_headers()
+                    sound_manager.play_click()
                     continue
                 if btn_ingame_speed.handle_event(event):
                     executor.toggle_speed()
                     refresh_ingame_headers()
+                    sound_manager.play_click()
                     continue
                 if btn_ingame_mute.handle_event(event):
                     sound_manager.toggle_mute()
@@ -1382,6 +1407,7 @@ def main():
                     if event.key == pygame.K_t:
                         executor.toggle_speed()
                         refresh_ingame_headers()
+                        sound_manager.play_click()
                     elif event.key == pygame.K_m:
                         sound_manager.toggle_mute()
                         refresh_ingame_headers()
@@ -1389,6 +1415,7 @@ def main():
                         toggle_lang()
                         ui.refresh_labels()
                         refresh_ingame_headers()
+                        sound_manager.play_click()
 
                     if event.key == pygame.K_SPACE and game_state.state == "SUCCESS":
                         particles.clear()
@@ -1498,7 +1525,8 @@ def main():
             btn_ingame_mute.draw(screen, mouse_pos)
             btn_ingame_speed.draw(screen, mouse_pos)
             btn_ingame_lang.draw(screen, mouse_pos)
-            btn_ingame_fs.draw(screen, mouse_pos)
+            if not is_android():
+                btn_ingame_fs.draw(screen, mouse_pos)
 
             # Header Row 2: Level Title prominently displayed on its own row below
             lvl_name = level.get_title(current_level_idx, selected_character, get_lang(), include_prefix=True) if hasattr(level, "get_title") else getattr(level, "name", "")

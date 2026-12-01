@@ -27,14 +27,14 @@ source.include_exts = py,png,jpg,jpeg,wav,json
 #source.exclude_exts = spec
 
 # (list) List of directory to exclude (leave empty to not exclude anything)
-source.exclude_dirs = tests, bin, venv, build, dist, installer_output, .git, .scratch, docs
+source.exclude_dirs = tests, bin, venv, .venv, build, dist, installer_output, .git, .scratch, docs
 
 # (list) List of exclusions using pattern matching
 # Do not prefix with './'
-#source.exclude_patterns = license,images/*/*.jpg
+source.exclude_patterns = assets/cheetah.jpg,assets/gazelle.jpg,assets/giraffe.jpg,assets/rock.jpg,assets/tree.jpg,progress.json,settings.json,custom_levels.json,src/scripts/*
 
 # (str) Application versioning (method 1)
-version = 0.1
+version = 1.0
 
 # (str) Application versioning (method 2)
 # version.regex = __version__ = ['"](.*)['"]

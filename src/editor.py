@@ -6,14 +6,13 @@ import os
 import sys
 import json
 import copy
-import math
 from collections import deque
 import pygame
 from src.levels import Level
 from src.sound import sound_manager
-from src.ui import Button, load_icon, get_cached_font
+from src.ui import Button, get_cached_font
 from src.i18n import t, get_lang, toggle_lang
-from src.paths import get_base_data_dir, get_resource_path
+from src.paths import get_base_data_dir, get_resource_path, is_android
 
 def get_custom_levels_path():
     try:
@@ -26,6 +25,15 @@ def verify_level_solvable(width, height, start_x, start_y, start_dir, goal_x, go
     Mathematical Breadth-First Search solver.
     Returns (is_solvable: bool, message: str, steps: int)
     """
+    if width <= 0 or height <= 0:
+        return False, "Invalid grid dimensions!", 0
+
+    if not (0 <= start_x < width and 0 <= start_y < height):
+        return False, "The hero start tile is outside the grid!", 0
+
+    if not (0 <= goal_x < width and 0 <= goal_y < height):
+        return False, "The goal tile is outside the grid!", 0
+
     if (start_x, start_y) == (goal_x, goal_y):
         return False, "Start and Goal cannot be on the exact same tile!", 0
 
@@ -97,16 +105,29 @@ def save_custom_levels(levels_list):
 
 def custom_dict_to_level(data):
     """Converts a custom level dictionary into a playable Level object."""
-    obstacles = [tuple(o) for o in data.get("obstacles", [])]
+    width = max(1, int(data.get("width", 7)))
+    height = max(1, int(data.get("height", 7)))
+    start_x = max(0, min(width - 1, int(data.get("start_x", 0))))
+    start_y = max(0, min(height - 1, int(data.get("start_y", 0))))
+    goal_x = max(0, min(width - 1, int(data.get("goal_x", width - 1))))
+    goal_y = max(0, min(height - 1, int(data.get("goal_y", height - 1))))
+    start_dir = int(data.get("start_dir", 1)) % 4
+    obstacles = [
+        (int(o[0]), int(o[1]))
+        for o in (data.get("obstacles") or [])
+        if isinstance(o, (list, tuple)) and len(o) == 2
+        and 0 <= int(o[0]) < width and 0 <= int(o[1]) < height
+        and (int(o[0]), int(o[1])) not in ((start_x, start_y), (goal_x, goal_y))
+    ]
     lvl = Level(
         name=data.get("name", "Custom Level"),
-        width=data.get("width", 7),
-        height=data.get("height", 7),
-        start_x=data.get("start_x", 0),
-        start_y=data.get("start_y", 0),
-        start_dir=data.get("start_dir", 1),
-        goal_x=data.get("goal_x", 6),
-        goal_y=data.get("goal_y", 6),
+        width=width,
+        height=height,
+        start_x=start_x,
+        start_y=start_y,
+        start_dir=start_dir,
+        goal_x=goal_x,
+        goal_y=goal_y,
         obstacles=obstacles,
         habitat=data.get("habitat", "land")
     )
@@ -191,14 +212,18 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
     current_tool = "ROCK"
 
     # Feedback toast
-    toast_msg = t("ed_tip_toast")
+    toast_key = "ed_tip_toast"
+    toast_fmt = {}
+    toast_msg = t(toast_key)
     toast_color = (40, 100, 40)
     toast_bg = (220, 255, 220)
     toast_expiry = pygame.time.get_ticks() + 4000
 
-    def show_toast(msg, is_error=False, duration_ms=4500):
-        nonlocal toast_msg, toast_color, toast_bg, toast_expiry
-        toast_msg = msg
+    def show_toast(msg="", is_error=False, duration_ms=4500, key=None, fmt=None):
+        nonlocal toast_msg, toast_color, toast_bg, toast_expiry, toast_key, toast_fmt
+        toast_key = key
+        toast_fmt = fmt or {}
+        toast_msg = t(key).format(**toast_fmt) if key else msg
         toast_color = (180, 20, 20) if is_error else (20, 120, 20)
         toast_bg = (255, 225, 225) if is_error else (225, 255, 225)
         toast_expiry = pygame.time.get_ticks() + duration_ms
@@ -262,15 +287,21 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
     def reposition_editor_header():
         scr_w = screen.get_width()
         scr_h = screen.get_height()
-        btn_fs.rect.x = scr_w - 110
-        btn_lang.rect.x = btn_fs.rect.left - 8 - 56
+        if is_android():
+            btn_lang.rect.x = scr_w - 15 - 56
+        else:
+            btn_fs.rect.x = scr_w - 110
+            btn_lang.rect.x = btn_fs.rect.left - 8 - 56
         btn_mute.rect.x = btn_lang.rect.left - 8 - 110
         btn_test_play.rect.x = scr_w // 2 - 210
         btn_test_play.rect.y = scr_h - 75
         btn_save.rect.x = scr_w // 2 + 10
         btn_save.rect.y = scr_h - 75
 
+    reposition_editor_header()
+
     def refresh_editor_texts():
+        nonlocal toast_msg
         btn_menu.text = t("ed_back")
         btn_fs.text = t("windowed") if is_fullscreen_getter() else t("fullscreen")
         btn_lang.text = get_lang()
@@ -289,6 +320,8 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
         btn_del.text = t("ed_delete_lvl")
         btn_test_play.text = t("ed_test_play")
         btn_save.text = t("ed_save_level")
+        if toast_key:
+            toast_msg = t(toast_key).format(**toast_fmt)
 
     ed_icon = pygame.transform.scale(assets["emoji_editor"], (30, 30)) if assets.get("emoji_editor") else None
 
@@ -309,16 +342,16 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
         mouse_pos = pygame.mouse.get_pos()
         now = pygame.time.get_ticks()
 
-        # Dynamic Grid Dimensions & Placement
+        # Dynamic Grid Dimensions & Placement (reserve space below top toast at y=76..112)
         grid_w_count = state["width"]
         grid_h_count = state["height"]
         avail_w = screen.get_width() - 250
-        avail_h = screen.get_height() - 210
+        avail_h = screen.get_height() - 225
         tile_size = max(32, min(68, avail_w // grid_w_count, avail_h // grid_h_count))
         board_pixel_w = grid_w_count * tile_size
         board_pixel_h = grid_h_count * tile_size
         grid_start_x = 210 + (avail_w - board_pixel_w) // 2
-        grid_start_y = 90 + (avail_h - board_pixel_h) // 2
+        grid_start_y = 118 + (avail_h - board_pixel_h) // 2
         grid_rect = pygame.Rect(grid_start_x, grid_start_y, board_pixel_w, board_pixel_h)
 
         def screen_to_cell(pos):
@@ -448,6 +481,8 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                     return "MENU", None
 
                 elif act == "TOGGLE_FS":
+                    if is_android():
+                        continue
                     is_fullscreen_setter(not is_fullscreen_getter())
                     screen = get_screen_fn()
                     if raw_bg is not None:
@@ -523,7 +558,7 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                     state["start_x"], state["start_y"] = 0, 0
                     state["goal_x"], state["goal_y"] = state["width"] - 1, state["height"] - 1
                     sound_manager.play_click()
-                    show_toast(t("ed_cleared_toast"))
+                    show_toast(key="ed_cleared_toast")
 
                 elif act == "PREV_LEVEL":
                     if saved_levels and current_level_idx > 0:
@@ -531,21 +566,21 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                         state = clone_level_state(saved_levels[current_level_idx])
                         refresh_editor_texts()
                         sound_manager.play_click()
-                        show_toast(t("ed_loaded_toast").format(name=state['name']))
+                        show_toast(key="ed_loaded_toast", fmt={"name": state['name']})
                 elif act == "NEXT_LEVEL":
                     if saved_levels and current_level_idx < len(saved_levels) - 1:
                         current_level_idx += 1
                         state = clone_level_state(saved_levels[current_level_idx])
                         refresh_editor_texts()
                         sound_manager.play_click()
-                        show_toast(t("ed_loaded_toast").format(name=state['name']))
+                        show_toast(key="ed_loaded_toast", fmt={"name": state['name']})
 
                 elif act == "NEW_LEVEL":
                     current_level_idx = len(saved_levels)
                     state = get_default_level_state(current_level_idx)
                     refresh_editor_texts()
                     sound_manager.play_click()
-                    show_toast(t("ed_created_draft_toast"))
+                    show_toast(key="ed_created_draft_toast")
 
                 elif act == "DEL_LEVEL":
                     if saved_levels and 0 <= current_level_idx < len(saved_levels):
@@ -560,9 +595,9 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                             state = get_default_level_state(0)
                         refresh_editor_texts()
                         if ok:
-                            show_toast(t("ed_deleted_ok"))
+                            show_toast(key="ed_deleted_ok")
                         else:
-                            show_toast(t("ed_save_failed"), is_error=True)
+                            show_toast(key="ed_save_failed", is_error=True)
 
                 elif act in ("SAVE_LEVEL", "TEST_PLAY"):
                     # MANDATORY SOLVABILITY CHECK!
@@ -578,14 +613,14 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
                         sound_manager.play_error()
                         msg_lower = message.lower()
                         if "same tile" in msg_lower:
-                            err_toast = t("ed_err_same_tile")
+                            err_key = "ed_err_same_tile"
                         elif "start tile cannot be placed" in msg_lower:
-                            err_toast = t("ed_err_start_obstacle")
+                            err_key = "ed_err_start_obstacle"
                         elif "goal tile cannot be placed" in msg_lower:
-                            err_toast = t("ed_err_goal_obstacle")
+                            err_key = "ed_err_goal_obstacle"
                         else:
-                            err_toast = t("ed_unsolvable")
-                        show_toast(err_toast, is_error=True, duration_ms=5500)
+                            err_key = "ed_unsolvable"
+                        show_toast(key=err_key, is_error=True, duration_ms=5500)
                     else:
                         # Update or append to saved_levels
                         level_dict = clone_level_state(state)
@@ -598,11 +633,11 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
 
                         if not ok:
                             sound_manager.play_error()
-                            show_toast(t("ed_save_failed"), is_error=True, duration_ms=5500)
+                            show_toast(key="ed_save_failed", is_error=True, duration_ms=5500)
                         else:
                             sound_manager.play_win()
                             if act == "SAVE_LEVEL":
-                                show_toast(t("ed_saved_ok"))
+                                show_toast(key="ed_saved_ok")
                             else:
                                 # Launch custom level directly in gameplay!
                                 lvl_obj = custom_dict_to_level(level_dict)
@@ -693,7 +728,8 @@ def level_editor_screen(screen, assets, selected_char, get_screen_fn, is_fullscr
         # Draw remaining buttons
         btn_menu.draw(screen, mouse_pos)
         btn_mute.draw(screen, mouse_pos)
-        btn_fs.draw(screen, mouse_pos)
+        if not is_android():
+            btn_fs.draw(screen, mouse_pos)
         btn_lang.draw(screen, mouse_pos)
         btn_w_minus.draw(screen, mouse_pos)
         btn_w_plus.draw(screen, mouse_pos)

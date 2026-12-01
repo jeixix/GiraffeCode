@@ -168,9 +168,12 @@ class UI:
             self.btn_run.action = "RUN"
             
     def add_command(self, cmd):
-        if not self.is_running and len(self.commands) < 100:
-            self.commands.append(cmd)
-            sound_manager.play_click()
+        if not self.is_running:
+            if len(self.commands) < 100:
+                self.commands.append(cmd)
+                sound_manager.play_click()
+            else:
+                sound_manager.play_error()
             
     def undo_command(self):
         if not self.is_running and self.commands:
